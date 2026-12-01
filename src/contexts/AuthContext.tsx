@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { authApi, usersApi } from '../services/api';
+import { authApi, usersApi, type PartnerAuthRole } from '../services/api';
 import type { ApiCurrentUser } from '../services/apiTypes';
 import {
   clearAuthTokens,
@@ -25,7 +25,11 @@ interface AuthContextValue {
   user: ApiCurrentUser | null;
   userLoading: boolean;
   isDemoSession: boolean;
-  login: (phone: string, otp: string) => Promise<{ ok: boolean; error?: string }>;
+  login: (
+    phone: string,
+    otp: string,
+    role: PartnerAuthRole,
+  ) => Promise<{ ok: boolean; error?: string }>;
   logout: () => void;
 }
 
@@ -49,7 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  // Load current user once per authenticated session. 401s are refreshed inside the API client.
+  // Load current partner once per authenticated session. 401s are refreshed inside the API client.
   useEffect(() => {
     if (!isAuthenticated) {
       setUser(null);
@@ -106,11 +110,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [isAuthenticated]);
 
-  const login = useCallback(async (phone: string, otp: string) => {
+  const login = useCallback(async (phone: string, otp: string, role: PartnerAuthRole) => {
     try {
       const normalizedPhone = phone.replace(/\D/g, '');
       const normalizedOtp = otp.replace(/\D/g, '').slice(0, 6);
-      const result = await authApi.verifyOtp(normalizedPhone, normalizedOtp);
+      const result = await authApi.verifyOtp(normalizedPhone, normalizedOtp, role);
       const { access_token, refresh_token } = result.tokens;
 
       setAuthTokens(access_token, refresh_token);

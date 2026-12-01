@@ -3,7 +3,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { LoginLayout } from '../components/auth/LoginLayout';
 import { useAuth } from '../contexts/AuthContext';
 import { useCamp } from '../contexts/CampContext';
-import { authApi } from '../services/api';
+import { authApi, type PartnerAuthRole } from '../services/api';
 import './LoginPage.css';
 
 const RESEND_COOLDOWN_SECONDS = 30;
@@ -18,7 +18,9 @@ export function VerifyOtpPage() {
   const { selectedCampNo } = useCamp();
   const navigate = useNavigate();
   const location = useLocation();
-  const phone = (location.state as { phone?: string } | null)?.phone ?? '';
+  const state = (location.state as { phone?: string; role?: PartnerAuthRole } | null) ?? null;
+  const phone = state?.phone ?? '';
+  const role = state?.role ?? '';
 
   const [otp, setOtp] = useState('');
   const [error, setError] = useState('');
@@ -35,7 +37,7 @@ export function VerifyOtpPage() {
   if (isAuthenticated) {
     return <Navigate to={selectedCampNo ? '/' : '/login/select-camp'} replace />;
   }
-  if (!phone || phone.replace(/\D/g, '').length !== 10) {
+  if (!phone || phone.replace(/\D/g, '').length !== 10 || !role) {
     return <Navigate to="/login" replace />;
   }
 
@@ -49,7 +51,7 @@ export function VerifyOtpPage() {
 
     setLoading(true);
     setError('');
-    const result = await login(phone, normalizedOtp);
+    const result = await login(phone, normalizedOtp, role);
     setLoading(false);
     if (result.ok) {
       navigate('/login/select-camp', { replace: true });
@@ -63,7 +65,7 @@ export function VerifyOtpPage() {
     setResending(true);
     setError('');
     try {
-      await authApi.resendOtp(phone.replace(/\D/g, ''));
+      await authApi.resendOtp(phone.replace(/\D/g, ''), role);
       setOtp('');
       setCooldown(RESEND_COOLDOWN_SECONDS);
     } catch (err) {
@@ -78,7 +80,7 @@ export function VerifyOtpPage() {
       <p className="login-verify-phone">
         OTP sent to <span>{phone}</span>
       </p>
-      <form onSubmit={handleSubmit} className="login-form">
+      <form onSubmit={(e) => void handleSubmit(e)} className="login-form">
         <label>
           OTP
           <input

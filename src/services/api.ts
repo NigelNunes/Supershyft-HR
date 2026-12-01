@@ -24,7 +24,7 @@ export interface AuthTokens {
 
 /** Raw refresh call — must not go through 401 retry to avoid loops. */
 async function postRefreshToken(refreshToken: string): Promise<{ tokens: AuthTokens }> {
-  const res = await fetch(`${BASE}/auth/refresh-token`, {
+  const res = await fetch(`${BASE}/partners/auth/refresh-token`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ refresh_token: refreshToken }),
@@ -84,29 +84,85 @@ async function requestPaginated<T>(
   };
 }
 
+/** Partner roles used by HR / platform partner OTP login. */
+export type PartnerAuthRole =
+  | 'organization_manager'
+  | 'phlebo'
+  | 'expert'
+  | 'author'
+  | (string & {});
+
+export const HR_DEFAULT_PARTNER_ROLE: PartnerAuthRole = 'organization_manager';
+
+export interface PartnerAuthMe {
+  partner_id: number;
+  name?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  role: string;
+  status?: string | null;
+}
+
+export interface PartnerVerifyOtpResult {
+  partner_id: number;
+  name?: string | null;
+  role: string;
+  tokens: AuthTokens;
+}
+
+/** Map partner /auth/me into the shape the HR UI already consumes. */
+export function mapPartnerMeToCurrentUser(
+  partner: PartnerAuthMe,
+): import('./apiTypes').ApiCurrentUser {
+  const name = partner.name?.trim() || '';
+  const [firstName, ...rest] = name.split(/\s+/).filter(Boolean);
+  return {
+    user_id: partner.partner_id,
+    first_name: firstName || name || null,
+    last_name: rest.length ? rest.join(' ') : null,
+    phone: partner.phone ?? null,
+    email: partner.email ?? null,
+    status: partner.status ?? null,
+    employee: {
+      employee_id: partner.partner_id,
+      role: partner.role,
+    },
+  };
+}
+
 export const authApi = {
-  sendOtp: (phone: string) =>
-    request<{ session_id: number }>('/auth/send-otp', {
+  sendOtp: (phone: string, role: PartnerAuthRole = HR_DEFAULT_PARTNER_ROLE) =>
+    request<{ session_id: number }>('/partners/auth/send-otp', {
       method: 'POST',
-      body: JSON.stringify({ phone }),
+      body: JSON.stringify({ phone, role }),
     }),
 
-  resendOtp: (phone: string) =>
-    request<{ session_id?: number }>('/auth/resend-otp', {
+  /** Partners auth has no separate resend route — resend via send-otp with role. */
+  resendOtp: (phone: string, role: PartnerAuthRole = HR_DEFAULT_PARTNER_ROLE) =>
+    request<{ session_id?: number }>('/partners/auth/send-otp', {
       method: 'POST',
-      body: JSON.stringify({ phone }),
+      body: JSON.stringify({ phone, role }),
     }),
 
-  verifyOtp: (phone: string, otp: string) =>
-    request<{ user_id: number; tokens: AuthTokens }>('/auth/verify-otp', {
+  verifyOtp: (
+    phone: string,
+    otp: string,
+    role: PartnerAuthRole = HR_DEFAULT_PARTNER_ROLE,
+  ) =>
+    request<PartnerVerifyOtpResult>('/partners/auth/verify-otp', {
       method: 'POST',
-      body: JSON.stringify({ phone, otp }),
+      body: JSON.stringify({ phone, role, otp }),
+    }),
+
+  me: (token: string) =>
+    request<PartnerAuthMe>('/partners/auth/me', {
+      headers: { Authorization: `Bearer ${token}` },
     }),
 
   refreshToken: (refreshToken: string) => postRefreshToken(refreshToken),
 
   logout: (refreshToken: string) =>
-    request<{ success: boolean }>('/auth/logout', {
+    request<{ success: boolean }>('/partners/auth/logout', {
       method: 'POST',
       body: JSON.stringify({ refresh_token: refreshToken }),
     }),
@@ -461,10 +517,8 @@ export const organizationsApi = {
   async listCampsForUser(token: string, role?: string | null) {
     let resolvedRole = role ?? null;
     if (!resolvedRole) {
-      const user = await request<import('./apiTypes').ApiCurrentUser>('/users/me', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      resolvedRole = user.employee?.role ?? null;
+      const partner = await authApi.me(token);
+      resolvedRole = partner.role ?? null;
     }
 
     if (resolvedRole === 'admin') {
@@ -475,10 +529,10 @@ export const organizationsApi = {
   },
 };
 
-/** GET /users/me */
+/** Current partner session — HR login uses partner JWT. */
 export const usersApi = {
-  me: (token: string) =>
-    request<import('./apiTypes').ApiCurrentUser>('/users/me', {
-      headers: { Authorization: `Bearer ${token}` },
-    }),
+  me: async (token: string) => {
+    const partner = await authApi.me(token);
+    return mapPartnerMeToCurrentUser(partner);
+  },
 };

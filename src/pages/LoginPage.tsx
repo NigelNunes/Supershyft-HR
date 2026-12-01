@@ -3,7 +3,7 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { LoginLayout } from '../components/auth/LoginLayout';
 import { useAuth } from '../contexts/AuthContext';
 import { useCamp } from '../contexts/CampContext';
-import { authApi } from '../services/api';
+import { authApi, HR_DEFAULT_PARTNER_ROLE } from '../services/api';
 import './LoginPage.css';
 
 export function LoginPage() {
@@ -29,8 +29,10 @@ export function LoginPage() {
     setLoading(true);
     setError('');
     try {
-      await authApi.sendOtp(normalized);
-      navigate('/login/verify', { state: { phone: normalized } });
+      await authApi.sendOtp(normalized, HR_DEFAULT_PARTNER_ROLE);
+      navigate('/login/verify', {
+        state: { phone: normalized, role: HR_DEFAULT_PARTNER_ROLE },
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to send OTP');
     } finally {
@@ -40,7 +42,7 @@ export function LoginPage() {
 
   return (
     <LoginLayout>
-      <form onSubmit={handleSubmit} className="login-form">
+      <form onSubmit={(e) => void handleSubmit(e)} className="login-form">
         <label>
           Mobile number
           <input
